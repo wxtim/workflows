@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+
+poll() {
+    # This can be any command you want to poll with,
+    # so long as the last command only returns 0 on a successful poll.
+    workflow_state_query="${CYLC_WORKFLOW_NAME}-child-workflow/${CYLC_WORKFLOW_UUID}/$1//*/workflow_complete:succeeded"
+    cylc workflow-state --max-polls=1 "${workflow_state_query}" > /dev/null
+    return
+}
+
+remaining=$#
+for variable in "$@" ; do
+    if poll "${variable}" ; then
+        cylc message -- "${CYLC_WORKFLOW_ID}" "${CYLC_TASK_JOB}" "${variable}"
+        remaining=$((remaining - 1))
+    fi
+done
+
+echo "${remaining} unsatisfied pollers."
+exit ${remaining}

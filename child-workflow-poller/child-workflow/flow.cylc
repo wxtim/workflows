@@ -1,0 +1,22 @@
+#!jinja2
+
+[meta]
+    title = "A child workflow that gets run to process a specific variable."
+
+[scheduling]
+    initial cycle point = 1991-01-01
+    final cycle point = 2020-01-01
+    [[graph]]
+        P1Y = "process_variable[-P1Y] => process_variable"
+        R1/$ = "process_variable => workflow_complete"
+
+[runtime]
+    [[process_variable]]
+        script = echo "Processing ${VARIABLE} data for ${CYLC_TASK_CYCLE_POINT}..."
+        [[[environment]]]
+            # Passed in as Jinja2 template variable from parent workflow.
+            VARIABLE = {{ VARIABLE }}
+
+    # Dummy task for detecting the workflow is finished.
+    [[workflow_complete]]
+        run mode = skip

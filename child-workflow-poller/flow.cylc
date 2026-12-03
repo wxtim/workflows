@@ -1,0 +1,58 @@
+#!jinja2
+
+[meta]
+    title = "Efficient child workflow polling"
+    description =  = "A workflow spawning many child workflows then polling for them to complete."
+
+{% set VARIABLES = ["temperature","pressure","precipitation","wind_speed"] %}
+
+[scheduling]
+    cycling mode = integer
+    initial cycle point = 1
+    [[graph]]
+        R1 = """
+            {% for VARIABLE in VARIABLES %}
+            run_child_workflow_{{ VARIABLE }} => poller
+            poller:{{ VARIABLE }} => use_child_workflow_output_{{ VARIABLE }}
+            {% endfor %}
+        """
+
+[runtime]
+    # The poller task checks whether the child workflows run their final task,
+    # then produces an optional output for each one that has.
+    # By running only a single poller task this is a lot more kind to scheduler
+    # resources than many xtriggers.
+    [[poller]]
+        # See bin/poll-all for poller implementation.
+        script = "poll-all ${VARIABLES}"
+        execution time limit = PT15M
+        # Wait up to ~3 days before giving up and failing the poller.
+        # Initially retry more frequently to keep shorter jobs fast.
+        execution retry delays = 12*PT5M, 12*PT30M, 24*PT3H
+        [[[environment]]]
+            VARIABLES = {{ VARIABLES|join(" ") }}
+        [[[outputs]]]
+            # Create an optional output for each variable.
+            {% for VARIABLE in VARIABLES %}
+            {{ VARIABLE }} = {{ VARIABLE }}
+            {% endfor %}
+
+[runtime]
+    {% for VARIABLE in VARIABLES %}
+    [[run_child_workflow_{{ VARIABLE }}]]
+        script = """
+            echo "Spawning child workflow for ${VARIABLE}."
+            # By using the workflow UUID in the name we avoid issues
+            # with concurrent runs of the parent workflows interacting.
+            cylc vip \
+                --workflow-name "${CYLC_WORKFLOW_NAME}-child-workflow/${CYLC_WORKFLOW_UUID}/${VARIABLE}" \
+                --set VARIABLE='"'"${VARIABLE}"'"' \
+                "${CYLC_WORKFLOW_RUN_DIR}/child-workflow"
+        """
+        [[[environment]]]
+            VARIABLE = {{ VARIABLE }}
+    [[use_child_workflow_output_{{ VARIABLE }}]]
+        script = echo "${VARIABLE} has been processed!"
+        [[[environment]]]
+            VARIABLE = {{ VARIABLE }}
+    {% endfor %}
